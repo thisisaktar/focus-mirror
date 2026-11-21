@@ -230,7 +230,7 @@ async function acquireWebcamStream(cameraIndex = 0) {
       const id = inputs[i]?.deviceId;
       if (id) constraints = { video: { ...base, deviceId: { exact: id } }, audio: false };
     }
-  } catch (_) { /* use facingMode fallback */ }
+  } catch { /* use facingMode fallback */ }
   try {
     return await navigator.mediaDevices.getUserMedia(constraints);
   } catch (e) {
@@ -445,15 +445,95 @@ function SessionHistoryPanel({ sessions, onClose }) {
 }
 
 // ── Main App ──────────────────────────────────────────────────────────────────
+function WelcomePanel({ onClose, onStart }) {
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="welcome-title" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.78)", zIndex: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div style={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 18, width: 560, maxWidth: "100%", padding: 28, boxShadow: "0 24px 80px rgba(0,0,0,0.45)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+          <div style={{ fontSize: 34 }}>🪞</div>
+          <div>
+            <h2 id="welcome-title" style={{ margin: 0, fontSize: 21, color: "#f9fafb" }}>Welcome to Focus Mirror</h2>
+            <div style={{ color: "#818cf8", fontSize: 12, marginTop: 3 }}>A private, real-time focus assistant</div>
+          </div>
+        </div>
+        <p style={{ color: "#b6bcc8", lineHeight: 1.6, margin: "0 0 18px", fontSize: 14 }}>
+          Focus Mirror uses your camera to estimate attention, drowsiness, head position, and posture while you work.
+        </p>
+        <div style={{ display: "grid", gap: 10, marginBottom: 22 }}>
+          {[
+            ["🔒", "Private by default", "Video frames are processed in this browser and are not uploaded."],
+            ["📷", "Camera permission required", "Camera access opens only when you start a session."],
+            ["⏹", "You stay in control", "Stop a session at any time to close the camera and timers."],
+          ].map(([icon, title, description]) => (
+            <div key={title} style={{ display: "flex", gap: 12, background: "#111827", border: "1px solid #1f2937", borderRadius: 12, padding: 12 }}>
+              <div style={{ fontSize: 20 }}>{icon}</div>
+              <div>
+                <div style={{ color: "#e5e7eb", fontSize: 13, fontWeight: 700, marginBottom: 2 }}>{title}</div>
+                <div style={{ color: "#8b95a5", fontSize: 12, lineHeight: 1.5 }}>{description}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button onClick={onClose} style={{ background: "none", border: "1px solid #374151", color: "#a7adba", padding: "10px 18px", borderRadius: 9, cursor: "pointer" }}>Maybe later</button>
+          <button onClick={onStart} style={{ background: "#6366f1", border: "none", color: "#fff", padding: "10px 20px", borderRadius: 9, cursor: "pointer", fontWeight: 700 }}>Start my first session</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SessionSummaryPanel({ summary, onClose }) {
+  if (!summary) return null;
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="summary-title" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.78)", zIndex: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div style={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 18, width: 520, maxWidth: "100%", padding: 28, boxShadow: "0 24px 80px rgba(0,0,0,0.45)" }}>
+        <div style={{ textAlign: "center", marginBottom: 20 }}>
+          <div style={{ fontSize: 42, marginBottom: 8 }}>📊</div>
+          <h2 id="summary-title" style={{ margin: 0, fontSize: 22, color: "#f9fafb" }}>Session complete</h2>
+          <div style={{ color: "#818cf8", fontSize: 13, marginTop: 5 }}>Here is how your focus session went</div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
+          {[
+            ["Focus", `${summary.focus_pct}%`, "#22c55e"],
+            ["Duration", `${summary.duration_min.toFixed(1)} min`, "#e5e7eb"],
+            ["Alerts", `${summary.total_alerts}`, summary.total_alerts ? "#ef4444" : "#22c55e"],
+            ["Blink rate", `${summary.avg_blink_rate.toFixed(1)} bpm`, "#a78bfa"],
+          ].map(([label, value, color]) => (
+            <div key={label} style={{ background: "#111827", border: "1px solid #1f2937", borderRadius: 12, padding: 16, textAlign: "center" }}>
+              <div style={{ color: "#7d8797", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 7 }}>{label}</div>
+              <div style={{ color, fontSize: 24, fontWeight: 800, fontFamily: "JetBrains Mono" }}>{value}</div>
+            </div>
+          ))}
+        </div>
+        <button onClick={onClose} style={{ width: "100%", marginTop: 18, background: "#6366f1", border: "none", color: "#fff", padding: "12px 20px", borderRadius: 10, cursor: "pointer", fontWeight: 700 }}>Done</button>
+      </div>
+    </div>
+  );
+}
+
 export default function FocusMirror() {
-  const [cfg, setCfg] = useState({ ...DEFAULTS });
+  const [cfg, setCfg] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("focus-mirror-settings"));
+      return saved ? { ...DEFAULTS, ...saved } : { ...DEFAULTS };
+    } catch {
+      return { ...DEFAULTS };
+    }
+  });
   const [isRunning, setIsRunning] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(() => localStorage.getItem("focus-mirror-welcome-seen") !== "true");
+  const [sessionSummary, setSessionSummary] = useState(null);
   const [activeTab, setActiveTab] = useState("dashboard");
   const [toasts, setToasts] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [unlockedAchievements, setUnlockedAchievements] = useState([]);
+  const [sessions, setSessions] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("focus-mirror-sessions")) || []; } catch { return []; }
+  });
+  const [unlockedAchievements, setUnlockedAchievements] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("focus-mirror-achievements")) || []; } catch { return []; }
+  });
   const [cameraError, setCameraError] = useState(null);
 
   // Live detection state
@@ -501,6 +581,23 @@ export default function FocusMirror() {
   }, []);
 
   const playAlert = useAlertAudio(cfg, alertAudioRef);
+
+  useEffect(() => {
+    try { localStorage.setItem("focus-mirror-settings", JSON.stringify(cfg)); } catch {}
+  }, [cfg]);
+
+  useEffect(() => {
+    try { localStorage.setItem("focus-mirror-sessions", JSON.stringify(sessions)); } catch {}
+  }, [sessions]);
+
+  useEffect(() => {
+    try { localStorage.setItem("focus-mirror-achievements", JSON.stringify(unlockedAchievements)); } catch {}
+  }, [unlockedAchievements]);
+
+  const closeWelcome = useCallback(() => {
+    try { localStorage.setItem("focus-mirror-welcome-seen", "true"); } catch {}
+    setShowWelcome(false);
+  }, []);
 
   // ── Called by MediaPipe on every frame ───────────────────────────────────────
   const handleResults = useCallback((results) => {
@@ -647,7 +744,7 @@ export default function FocusMirror() {
         captureLoopRef.current = null;
       }
       if (faceMeshRef.current) {
-        try { faceMeshRef.current.close(); } catch (_) {}
+        try { faceMeshRef.current.close(); } catch {}
         faceMeshRef.current = null;
       }
       if (videoRef.current?.srcObject) {
@@ -708,6 +805,7 @@ export default function FocusMirror() {
 
     const summary = sessionLogRef.current?.summary();
     if (summary && summary.duration_min > 0.1) {
+      setSessionSummary(summary);
       setSessions(prev => {
         const newSessions = [...prev, summary];
         const prevUnlocked = new Set(unlockedAchievements);
@@ -804,6 +902,8 @@ export default function FocusMirror() {
       />
       {showSettings && <SettingsPanel cfg={cfg} onChange={setCfg} onClose={() => setShowSettings(false)} />}
       {showHistory  && <SessionHistoryPanel sessions={sessions} onClose={() => setShowHistory(false)} />}
+      {showWelcome && <WelcomePanel onClose={closeWelcome} onStart={() => { closeWelcome(); startSession(); }} />}
+      {sessionSummary && <SessionSummaryPanel summary={sessionSummary} onClose={() => setSessionSummary(null)} />}
 
       {/* Header */}
       <div style={{ borderBottom: "1px solid #111827", padding: "0 24px", display: "flex", alignItems: "center", justifyContent: "space-between", height: 60 }}>
@@ -848,6 +948,9 @@ export default function FocusMirror() {
             <div style={{ width: 8, height: 8, borderRadius: "50%", background: stateConf.dot, animation: "pulse 1.5s ease-in-out infinite" }} />
             <span style={{ fontSize: 13, fontWeight: 700, color: stateConf.dot, letterSpacing: "0.08em" }}>{stateConf.label}</span>
           </div>
+          <span style={{ fontSize: 12, color: "#a8b0bd" }}>
+            {state === "focused" ? "Eyes open and attention aligned" : state === "drowsy" ? "Eyes are closing — take a breath" : state === "away" ? "Look back toward the screen" : "Position your face in the camera view"}
+          </span>
           <div style={{ color: "#6b7280", fontSize: 12 }}>|</div>
           <span style={{ fontSize: 12, color: "#9ca3af" }}>Session: <strong style={{ color: "#e5e7eb" }}>{formatDuration(sessionDuration)}</strong></span>
           <span style={{ fontSize: 12, color: "#9ca3af" }}>Focus: <strong style={{ color: "#22c55e" }}>{focusPct}%</strong></span>

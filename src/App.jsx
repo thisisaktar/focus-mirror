@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const DEFAULTS = {
@@ -15,6 +16,7 @@ const DEFAULTS = {
   alert_cooldown_seconds: 5,
   alert_volume: 0.8,
   desktop_notifications: true,
+  focus_guard_enabled: true,
   pomodoro_work_minutes: 25,
   pomodoro_break_minutes: 5,
   pomodoro_long_break_minutes: 15,
@@ -269,7 +271,10 @@ function useAlertAudio(cfg, alertAudioRef) {
     if (alertAudioRef.current) {
       alertAudioRef.current.volume = cfg.alert_volume ?? 0.8;
       alertAudioRef.current.currentTime = 0;
-      alertAudioRef.current.play().catch(() => {});
+      alertAudioRef.current.play().catch((error) => {
+        lastAlertRef.current = 0;
+        console.warn("Could not play focus alert:", error);
+      });
     }
   }, [cfg, alertAudioRef]);
 }
@@ -383,7 +388,7 @@ function SettingsPanel({ cfg, onChange, onClose }) {
         </div>
         <div style={{ padding: 24, overflowY: "auto", flex: 1 }}>
           {tab === "Detection" && <><Slider k="ear_threshold" label="EAR threshold (eye closure)" min={0.10} max={0.40} /><Slider k="sleep_frame_threshold" label="Sleep frame count" min={5} max={60} step={1} /><Slider k="no_face_frame_threshold" label="No-face frame count" min={5} max={60} step={1} /><Slider k="nose_left_bound" label="Nose left bound" min={0.1} max={0.5} /><Slider k="nose_right_bound" label="Nose right bound" min={0.5} max={0.9} /><Slider k="head_yaw_threshold" label="Head yaw threshold (°)" min={10} max={60} step={1} /><Slider k="posture_shoulder_threshold" label="Posture threshold" min={0.01} max={0.20} /></>}
-          {tab === "Alerts" && <><Slider k="alert_volume" label="Alert volume" min={0} max={1} /><Slider k="alert_cooldown_seconds" label="Alert cooldown (seconds)" min={1} max={30} step={1} /><Toggle k="desktop_notifications" label="Desktop notifications" /></>}
+          {tab === "Alerts" && <><Slider k="alert_volume" label="Alert volume" min={0} max={1} /><Slider k="alert_cooldown_seconds" label="Alert cooldown (seconds)" min={1} max={30} step={1} /><Toggle k="desktop_notifications" label="Desktop notifications" /><Toggle k="focus_guard_enabled" label="Warn when leaving this tab" /><p style={{ fontSize: 12, color: "#6b7280", marginTop: 0 }}>Focus Guard detects when this page becomes hidden. Browsers do not let websites identify or monitor other tabs and windows.</p></>}
           {tab === "Pomodoro" && <><Slider k="pomodoro_work_minutes" label="Work duration (min)" min={5} max={60} step={1} /><Slider k="pomodoro_break_minutes" label="Short break (min)" min={1} max={30} step={1} /><Slider k="pomodoro_long_break_minutes" label="Long break (min)" min={5} max={60} step={1} /><Slider k="pomodoro_cycles_before_long_break" label="Cycles before long break" min={2} max={8} step={1} /></>}
           {tab === "Notion" && <><Toggle k="notion_enabled" label="Enable Notion sync" /><TextInput k="notion_token" label="Integration token" type="password" /><TextInput k="notion_database_id" label="Database ID" /><p style={{ fontSize: 12, color: "#6b7280", marginTop: 0 }}>Create an integration at notion.so/my-integrations, share your database with it, then paste credentials above.</p></>}
           {tab === "Camera" && <><Slider k="camera_index" label="Camera index" min={0} max={5} step={1} /><Toggle k="privacy_mode" label="Privacy mode (hides video feed)" /><Toggle k="ambient_sound_enabled" label="Ambient music" /><Slider k="ambient_volume_focused" label="Ambient volume (focused)" min={0} max={1} /><Slider k="ambient_volume_distracted" label="Ambient volume (distracted)" min={0} max={1} /></>}
@@ -463,6 +468,7 @@ function WelcomePanel({ onClose, onStart }) {
           {[
             ["🔒", "Private by default", "Video frames are processed in this browser and are not uploaded."],
             ["📷", "Camera permission required", "Camera access opens only when you start a session."],
+            ["🛡", "Focus Guard watches this tab", "It can warn when you leave this page, but cannot inspect other tabs or windows."],
             ["⏹", "You stay in control", "Stop a session at any time to close the camera and timers."],
           ].map(([icon, title, description]) => (
             <div key={title} style={{ display: "flex", gap: 12, background: "#111827", border: "1px solid #1f2937", borderRadius: 12, padding: 12 }}>
@@ -512,6 +518,27 @@ function SessionSummaryPanel({ summary, onClose }) {
   );
 }
 
+function FocusMiniWindow({ pipWindow, stateConf, sessionDuration, isAway, onStop }) {
+  if (!pipWindow) return null;
+  return createPortal(
+    <main style={{ minHeight: "100vh", boxSizing: "border-box", padding: 18, background: "#0f172a", color: "#e5e7eb", fontFamily: "Inter, system-ui, sans-serif", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+      <div>
+        <div style={{ color: "#818cf8", fontSize: 11, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Focus Mirror</div>
+        <div style={{ color: isAway ? "#f59e0b" : stateConf.dot, fontWeight: 800, fontSize: 21, marginTop: 10 }}>
+          {isAway ? "Come back to focus" : stateConf.label}
+        </div>
+        <div style={{ color: "#a8b0bd", fontSize: 13, marginTop: 5 }}>
+          {isAway ? "You switched away from this tab." : `Session in progress · ${sessionDuration}`}
+        </div>
+      </div>
+      <button onClick={onStop} style={{ border: 0, borderRadius: 9, padding: "10px 14px", background: "#dc2626", color: "#fff", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+        Stop session
+      </button>
+    </main>,
+    pipWindow.document.body,
+  );
+}
+
 export default function FocusMirror() {
   const [cfg, setCfg] = useState(() => {
     try {
@@ -526,6 +553,8 @@ export default function FocusMirror() {
   const [showHistory, setShowHistory] = useState(false);
   const [showWelcome, setShowWelcome] = useState(() => localStorage.getItem("focus-mirror-welcome-seen") !== "true");
   const [sessionSummary, setSessionSummary] = useState(null);
+  const [pageAway, setPageAway] = useState(false);
+  const [miniWindow, setMiniWindow] = useState(null);
   const [activeTab, setActiveTab] = useState("dashboard");
   const [toasts, setToasts] = useState([]);
   const [sessions, setSessions] = useState(() => {
@@ -568,6 +597,10 @@ export default function FocusMirror() {
   const captureLoopRef   = useRef(null);   // { active: boolean } — stops FaceMesh frame pump
   const faceMeshRef      = useRef(null);   // MediaPipe FaceMesh instance
   const alertAudioRef    = useRef(null);
+  const awaySinceRef     = useRef(null);
+  const notificationRef  = useRef(null);
+  const guardAwayHandlerRef = useRef(() => {});
+  const guardReturnHandlerRef = useRef(() => {});
   const toastCounterRef  = useRef(0);
   const sessionStartRef  = useRef(null);
   const alertCountRef    = useRef(0);
@@ -582,20 +615,72 @@ export default function FocusMirror() {
 
   const playAlert = useAlertAudio(cfg, alertAudioRef);
 
+  const primeAlertAudio = useCallback(() => {
+    const audio = alertAudioRef.current;
+    if (!audio) return;
+    const volume = audio.volume;
+    audio.volume = 0;
+    const playback = audio.play();
+    playback?.then(() => {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.volume = volume;
+    }).catch(() => {
+      audio.volume = volume;
+    });
+  }, []);
+
+  const openFocusMiniWindow = useCallback(async () => {
+    const pip = window.documentPictureInPicture;
+    if (!pip) {
+      addToast("Mini window unavailable", "Use a supported desktop browser such as Chrome or Edge.", "ℹ️");
+      return;
+    }
+    try {
+      const pipWindow = await pip.requestWindow({ width: 320, height: 190 });
+      pipWindow.document.body.style.margin = "0";
+      pipWindow.document.body.style.background = "#0f172a";
+      pipWindow.addEventListener("pagehide", () => setMiniWindow(null), { once: true });
+      setMiniWindow(pipWindow);
+    } catch (error) {
+      addToast("Could not open mini window", error.message || "The browser did not allow Picture-in-Picture.", "⚠️", "alert");
+    }
+  }, [addToast]);
+
+  const toggleFocusGuard = useCallback(() => {
+    const enabled = !cfg.focus_guard_enabled;
+    setCfg((current) => ({ ...current, focus_guard_enabled: enabled }));
+  }, [cfg.focus_guard_enabled]);
+
+  const enableFocusNotifications = useCallback(() => {
+    if (typeof Notification === "undefined") return;
+    Notification.requestPermission().then((permission) => {
+      if (permission !== "granted") {
+        addToast("Notifications not enabled", "The focus warning sound will still be used when the browser allows it.", "ℹ️");
+      }
+    }).catch((error) => {
+      addToast("Could not enable notifications", error.message || "Check your browser notification settings.", "⚠️", "alert");
+    });
+  }, [addToast]);
+
   useEffect(() => {
-    try { localStorage.setItem("focus-mirror-settings", JSON.stringify(cfg)); } catch {}
+    try { localStorage.setItem("focus-mirror-settings", JSON.stringify(cfg)); }
+    catch (error) { console.error("Could not save focus settings:", error); }
   }, [cfg]);
 
   useEffect(() => {
-    try { localStorage.setItem("focus-mirror-sessions", JSON.stringify(sessions)); } catch {}
+    try { localStorage.setItem("focus-mirror-sessions", JSON.stringify(sessions)); }
+    catch (error) { console.error("Could not save focus sessions:", error); }
   }, [sessions]);
 
   useEffect(() => {
-    try { localStorage.setItem("focus-mirror-achievements", JSON.stringify(unlockedAchievements)); } catch {}
+    try { localStorage.setItem("focus-mirror-achievements", JSON.stringify(unlockedAchievements)); }
+    catch (error) { console.error("Could not save focus achievements:", error); }
   }, [unlockedAchievements]);
 
   const closeWelcome = useCallback(() => {
-    try { localStorage.setItem("focus-mirror-welcome-seen", "true"); } catch {}
+    try { localStorage.setItem("focus-mirror-welcome-seen", "true"); }
+    catch (error) { console.error("Could not save onboarding preference:", error); }
     setShowWelcome(false);
   }, []);
 
@@ -677,6 +762,7 @@ export default function FocusMirror() {
 
   // ── Start session ─────────────────────────────────────────────────────────────
   const startSession = useCallback(async () => {
+    primeAlertAudio();
     setCameraError(null);
     focusMachineRef.current = new FocusStateMachine(cfg);
     blinkDetRef.current     = new BlinkDetector(cfg.ear_threshold);
@@ -744,7 +830,8 @@ export default function FocusMirror() {
         captureLoopRef.current = null;
       }
       if (faceMeshRef.current) {
-        try { faceMeshRef.current.close(); } catch {}
+        try { faceMeshRef.current.close(); }
+        catch (closeError) { console.warn("Could not close FaceMesh after startup failure:", closeError); }
         faceMeshRef.current = null;
       }
       if (videoRef.current?.srcObject) {
@@ -777,17 +864,28 @@ export default function FocusMirror() {
       }
     }, 500);
 
-  }, [cfg, addToast, handleResults]);
+  }, [cfg, addToast, handleResults, primeAlertAudio]);
 
   // ── Stop session ──────────────────────────────────────────────────────────────
   const stopSession = useCallback(() => {
     setIsRunning(false);
+    awaySinceRef.current = null;
+    setPageAway(false);
+    document.title = "Focus Mirror";
+    notificationRef.current?.close();
+    notificationRef.current = null;
+    miniWindow?.close();
+    setMiniWindow(null);
 
     if (captureLoopRef.current) {
       captureLoopRef.current.active = false;
       captureLoopRef.current = null;
     }
-    if (faceMeshRef.current) { try { faceMeshRef.current.close(); } catch(_) {} faceMeshRef.current = null; }
+    if (faceMeshRef.current) {
+      try { faceMeshRef.current.close(); }
+      catch (closeError) { console.warn("Could not close FaceMesh:", closeError); }
+      faceMeshRef.current = null;
+    }
 
     // Stop video stream tracks
     if (videoRef.current?.srcObject) {
@@ -822,7 +920,7 @@ export default function FocusMirror() {
       });
       addToast("Session saved", `Focused ${summary.focus_pct}% over ${summary.duration_min.toFixed(1)} min`, "📊", "info");
     }
-  }, [unlockedAchievements, addToast]);
+  }, [unlockedAchievements, addToast, miniWindow]);
 
   // Cleanup on unmount
   useEffect(() => () => { if (isRunning) stopSession(); }, []);
@@ -838,6 +936,81 @@ export default function FocusMirror() {
       }
     }
   }, [isRunning, activeTab, cameraError]);
+
+  useEffect(() => {
+    if (!isRunning || !cfg.focus_guard_enabled) return undefined;
+    const markAway = () => {
+      if (miniWindow?.document.hasFocus() || awaySinceRef.current !== null) return;
+        awaySinceRef.current = Date.now();
+        setPageAway(true);
+        document.title = "Return to Focus Mirror";
+        playAlert();
+        if (cfg.desktop_notifications && "Notification" in window && Notification.permission === "granted") {
+          notificationRef.current?.close();
+          notificationRef.current = new Notification("Focus Mirror", {
+            body: "You switched away from your focus tab.",
+            tag: "focus-mirror-away",
+          });
+          notificationRef.current.onclick = () => window.focus();
+        }
+    };
+
+    const markReturned = () => {
+      if (document.hidden && !miniWindow?.document.hasFocus()) return;
+      if (!document.hasFocus() && !miniWindow?.document.hasFocus()) return;
+      const awaySince = awaySinceRef.current;
+      if (awaySince === null) return;
+      awaySinceRef.current = null;
+      setPageAway(false);
+      document.title = "Focus Mirror";
+      notificationRef.current?.close();
+      notificationRef.current = null;
+      const awaySeconds = Math.round((Date.now() - awaySince) / 1000);
+      const awayDuration = `${Math.floor(awaySeconds / 60)}:${String(awaySeconds % 60).padStart(2, "0")}`;
+      playAlert();
+      addToast("Welcome back", `You were away from this tab for ${awayDuration}.`, "👋");
+    };
+
+    guardAwayHandlerRef.current = markAway;
+    guardReturnHandlerRef.current = markReturned;
+    const handleVisibilityChange = () => {
+      if (document.hidden) markAway();
+      else markReturned();
+    };
+    const handleWindowBlur = () => {
+      if (!document.hidden) markAway();
+    };
+    const handleWindowFocus = () => {
+      if (!document.hidden) markReturned();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("focus", handleWindowFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("focus", handleWindowFocus);
+      guardAwayHandlerRef.current = () => {};
+      guardReturnHandlerRef.current = () => {};
+    };
+  }, [isRunning, cfg.focus_guard_enabled, cfg.desktop_notifications, playAlert, addToast, miniWindow]);
+
+  useEffect(() => () => miniWindow?.close(), [miniWindow]);
+
+  useEffect(() => {
+    if (!miniWindow) return undefined;
+    const handleMiniBlur = () => {
+      if (!document.hidden && !document.hasFocus()) guardAwayHandlerRef.current();
+    };
+    const handleMiniFocus = () => guardReturnHandlerRef.current();
+    miniWindow.addEventListener("blur", handleMiniBlur);
+    miniWindow.addEventListener("focus", handleMiniFocus);
+    return () => {
+      miniWindow.removeEventListener("blur", handleMiniBlur);
+      miniWindow.removeEventListener("focus", handleMiniFocus);
+    };
+  }, [miniWindow]);
 
   const togglePomodoro = useCallback(() => {
     if (!pomoRef.current) return;
@@ -904,6 +1077,13 @@ export default function FocusMirror() {
       {showHistory  && <SessionHistoryPanel sessions={sessions} onClose={() => setShowHistory(false)} />}
       {showWelcome && <WelcomePanel onClose={closeWelcome} onStart={() => { closeWelcome(); startSession(); }} />}
       {sessionSummary && <SessionSummaryPanel summary={sessionSummary} onClose={() => setSessionSummary(null)} />}
+      <FocusMiniWindow
+        pipWindow={miniWindow}
+        stateConf={stateConf}
+        sessionDuration={formatDuration(sessionDuration)}
+        isAway={pageAway}
+        onStop={stopSession}
+      />
 
       {/* Header */}
       <div style={{ borderBottom: "1px solid #111827", padding: "0 24px", display: "flex", alignItems: "center", justifyContent: "space-between", height: 60 }}>
@@ -923,6 +1103,21 @@ export default function FocusMirror() {
         <div style={{ display: "flex", gap: 8 }}>
           <button onClick={() => setShowHistory(true)} style={{ background: "#1e293b", border: "1px solid #374151", color: "#d1d5db", padding: "8px 16px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>📈 History</button>
           <button onClick={() => setShowSettings(true)} style={{ background: "#1e293b", border: "1px solid #374151", color: "#d1d5db", padding: "8px 16px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>⚙️ Settings</button>
+          {isRunning && (
+            <button onClick={toggleFocusGuard} aria-pressed={cfg.focus_guard_enabled} title="Warn when this browser tab is hidden" style={{ background: cfg.focus_guard_enabled ? "#312e81" : "#1e293b", border: `1px solid ${cfg.focus_guard_enabled ? "#6366f1" : "#374151"}`, color: "#d1d5db", padding: "8px 12px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>
+              🛡 {cfg.focus_guard_enabled ? "Guard on" : "Guard off"}
+            </button>
+          )}
+          {isRunning && cfg.focus_guard_enabled && cfg.desktop_notifications && typeof Notification !== "undefined" && Notification.permission === "default" && (
+            <button onClick={enableFocusNotifications} title="Allow browser notifications when you leave this tab" style={{ background: "#1e293b", border: "1px solid #374151", color: "#d1d5db", padding: "8px 12px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>
+              Enable warnings
+            </button>
+          )}
+          {isRunning && typeof window !== "undefined" && "documentPictureInPicture" in window && (
+            <button onClick={openFocusMiniWindow} style={{ background: "#1e293b", border: "1px solid #374151", color: "#d1d5db", padding: "8px 12px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>
+              ◱ Mini window
+            </button>
+          )}
           <button onClick={isRunning ? stopSession : startSession} style={{
             background: isRunning ? "#dc2626" : "#16a34a", border: "none", color: "#fff",
             padding: "8px 20px", borderRadius: 8, cursor: "pointer", fontSize: 14, fontWeight: 600,

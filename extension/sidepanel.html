@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Focus Mirror Guard</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <span class="logo">FM</span>
+          <div>
+            <h1>Focus Mirror Guard</h1>
+            <p>Allow only the tabs you choose</p>
+          </div>
+        </div>
+        <span id="session-badge" class="badge">Waiting for session</span>
+      </header>
+
+      <section id="status-card" class="status-card">
+        <div class="status-dot"></div>
+        <div>
+          <strong id="status-title">Start a Focus Mirror session</strong>
+          <p id="status-message">Keep this panel open to choose your allowed tabs.</p>
+        </div>
+      </section>
+
+      <button id="guard-toggle" class="guard-toggle" type="button" disabled>
+        Start Guard
+      </button>
+
+      <section class="tabs-section">
+        <div class="section-heading">
+          <h2>Allowed tabs</h2>
+          <button id="refresh-tabs" class="text-button" type="button">Refresh</button>
+        </div>
+        <p class="hint">Selections apply to this browser window. Changing tabs or windows triggers an alarm.</p>
+        <div id="tab-list" class="tab-list">
+          <p class="empty">Start a Focus Mirror session to choose tabs.</p>
+        </div>
+      </section>
+
+      <footer>
+        <p>Focus Mirror's own session tab is always allowed. Selections stay on this device.</p>
+        <p>This extension checks tab IDs and site addresses only; it does not read page contents.</p>
+      </footer>
+    </main>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

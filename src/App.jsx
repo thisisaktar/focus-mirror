@@ -469,13 +469,19 @@ function WelcomePanel({ onClose, onStart }) {
             ["🔒", "Private by default", "Video frames are processed in this browser and are not uploaded."],
             ["📷", "Camera permission required", "Camera access opens only when you start a session."],
             ["🛡", "Focus Guard watches this tab", "It can warn when you leave this page, but cannot inspect other tabs or windows."],
+            ["🧭", "Choose allowed browser tabs", "Install the Chrome/Edge desktop extension to alarm on other tabs or windows."],
             ["⏹", "You stay in control", "Stop a session at any time to close the camera and timers."],
           ].map(([icon, title, description]) => (
             <div key={title} style={{ display: "flex", gap: 12, background: "#111827", border: "1px solid #1f2937", borderRadius: 12, padding: 12 }}>
               <div style={{ fontSize: 20 }}>{icon}</div>
               <div>
                 <div style={{ color: "#e5e7eb", fontSize: 13, fontWeight: 700, marginBottom: 2 }}>{title}</div>
-                <div style={{ color: "#8b95a5", fontSize: 12, lineHeight: 1.5 }}>{description}</div>
+                <div style={{ color: "#8b95a5", fontSize: 12, lineHeight: 1.5 }}>
+                  {description}
+                  {title === "Choose allowed browser tabs" && (
+                    <>{" "}<a href="https://github.com/thisisaktar/focus-mirror/tree/main/extension" target="_blank" rel="noreferrer" style={{ color: "#a5b4fc" }}>Install the extension</a></>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -683,6 +689,13 @@ export default function FocusMirror() {
     catch (error) { console.error("Could not save onboarding preference:", error); }
     setShowWelcome(false);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.focusMirrorSession = isRunning ? "active" : "inactive";
+    return () => {
+      delete document.documentElement.dataset.focusMirrorSession;
+    };
+  }, [isRunning]);
 
   // ── Called by MediaPipe on every frame ───────────────────────────────────────
   const handleResults = useCallback((results) => {

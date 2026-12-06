@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Focus Mirror Guard",
+  "version": "1.0.0",
+  "description": "Alert when you leave your selected focus tabs or browser window during a Focus Mirror session.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "tabs",
+    "storage",
+    "sidePanel",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://focus-mirror-fy9y.vercel.app/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "Open Focus Mirror Guard"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://focus-mirror-fy9y.vercel.app/*"
+      ],
+      "js": [
+        "focus-mirror-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}
